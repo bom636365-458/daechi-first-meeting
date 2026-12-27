@@ -794,6 +794,7 @@ body.bigtext .mt-pain span{font-size:17px}
 body.bigtext .mt-qq{font-size:16.5px}
 
 .mt-tiles{grid-template-columns:repeat(6,minmax(0,1fr))}
+.mt-g small, .mt-ask small{font-size:11.5px; font-weight:500; color:#64748B; margin-left:6px}
 .mt-row--one{grid-template-columns:minmax(0,1fr); justify-items:start}
 .cloud-chip{display:inline-flex; align-items:center; gap:6px; font-size:12px; white-space:nowrap}
 .cloud-chip i{width:8px; height:8px; border-radius:50%; background:#94A3B8; flex:none}
@@ -1256,14 +1257,14 @@ const MEET_ROWS = [
     {id:'how', type:'many', k:'받는 방법', q:'어떤 방법으로 받으세요?', o:['카톡','문자','메일','구글 드라이브','종이','직접 만나서']},
     {type:'main', k:'받는 분', q:'우리 쪽에서는 누가 받으세요?'}, {id:'late', type:'ppl', k:'늦을 때', q:'늦으면 누가 챙기세요?'}]},
   {id:'image', g:'과정', t:'포스터·표 이미지 만들기', s:'6개월 글에 들어간 이미지가 1,189장이에요.', qs:[
-    {id:'how', type:'one', k:'준비', q:'직접 만드세요, 받아서 올리세요?', o:['직접 만듦','받아서 올림','둘 다']},
+    {id:'how', type:'many', k:'준비', q:'직접 만드세요, 받아서 올리세요?', o:['직접 만듦','받아서 올림']},
     {id:'tool', type:'many', k:'도구', q:'무엇으로 만드세요?', o:['미리캔버스','캔바','포토샵·일러스트','파워포인트·한글','휴대폰 앱']},
     {type:'main', k:'만드는 분', q:'주로 누가 만드세요?'}]},
   {id:'publish', g:'과정', t:'마지막 확인하고 올리기', s:'많은 날은 하루 14~19편이 올라갔어요.', qs:[
     {id:'check', type:'ppl', k:'확인', q:'올리기 전에 누가 한 번 더 보세요?'}, {type:'main', k:'올리는 분', q:'발행은 누가 하세요?'},
-    {id:'when', type:'one', k:'올리는 때', q:'언제 올리세요?', o:['되는 대로 바로','시간 맞춰 예약','모아서 한꺼번에']}]},
+    {id:'when', type:'many', k:'올리는 때', q:'언제 올리세요?', o:['되는 대로 바로','시간 맞춰 예약','모아서 한꺼번에']}]},
   {id:'tistory', g:'채널', t:'티스토리', s:'글 77편. 가장 최근 글은 12월 23일이에요.', qs:[
-    {id:'how', type:'one', k:'쓰는 방법', q:'네이버 글을 옮기세요, 새로 쓰세요?', o:['그대로 옮김','고쳐서 옮김','새로 씀']},
+    {id:'how', type:'many', k:'쓰는 방법', q:'네이버 글을 옮기세요, 새로 쓰세요?', o:['그대로 옮김','고쳐서 옮김','새로 씀']},
     {type:'main', k:'올리는 분', q:'주로 누가 올리세요?'}, {type:'freq', k:'횟수', q:'얼마나 자주 올리세요?'}]},
   {id:'place', g:'채널', t:'네이버 지도(스마트플레이스)', s:'리뷰 2,296개. 소식은 5월 20일 글이 마지막이었어요(12월 16일 확인).', qs:[
     {type:'main', k:'소식', q:'소식은 누가 올리세요?'}, {id:'reply', type:'ppl', k:'리뷰 답글', q:'리뷰 답글은 누가 다세요?'}, {type:'freq', k:'횟수', q:'얼마나 자주 들어가 보세요?'}]},
@@ -1297,26 +1298,37 @@ const MAIN_OPT = ['0','1','2','ext','none','unk'];
 const OWN_OPT = [['school','학원'],['person','개인'],['unk','모름']];
 const CODE_OPT = [['0',''],['1',''],['2',''],['boss','원장님'],['unk','모름']];
 
-function emptyMeet(){ return {split:'', rows:{}, acc:{}, next:[0,1,2].map(function(){ return {t:'', who:'', date:'', st:''}; }), duty:{}, log:[]}; }
+function toList(v){ return Array.isArray(v) ? v : (v ? [v] : []); }
+function has(a, v){ return a.indexOf(v) >= 0; }
+function hasNo(a){ return has(a, 'none') || has(a, 'unk'); }
+/* 여러 개 고르기. '없음·모름'처럼 혼자만 쓰는 답(solo)은 다른 답과 같이 고를 수 없다 */
+function flip(a, v, solo, order){
+  if(has(a, v)) return a.filter(function(z){ return z !== v; });
+  var n = has(solo, v) ? [v] : a.filter(function(z){ return !has(solo, z); }).concat([v]);
+  return order.filter(function(z){ return has(n, z); });
+}
+const NO_OPT = ['none','unk'], SPLIT_NONE = ['정해진 것 없음'];
+function emptyMeet(){ return {split:[], rows:{}, acc:{}, next:[0,1,2].map(function(){ return {t:'', who:'', date:'', st:''}; }), duty:{}, log:[]}; }
 function sanitizeMeet(r){
   var m = emptyMeet(); if(!r || typeof r !== 'object') return m;
   function pick(v, list){ return list.indexOf(v) >= 0 ? v : ''; }
   function ppl(a){ return uniqIds(a, ['0','1','2']); }
-  m.split = pick(r.split, MEET_SPLIT);
-  MEET_ROWS.forEach(function(x){ var a = r.rows && r.rows[x.id]; if(a) m.rows[x.id] = {main:pick(a.main, MAIN_OPT), help:ppl(a.help), freq:pick(a.freq, MEET_FREQ), memo:String(a.memo || '').slice(0,120), ans:{}}; if(a) x.qs.forEach(function(q){ if(q.id && a.ans) m.rows[x.id].ans[q.id] = uniqIds(a.ans[q.id], ansOpts(q)); }); });
-  MEET_ACC.forEach(function(x){ var a = r.acc && r.acc[x.id]; if(a) m.acc[x.id] = {who:ppl(a.who), nobody:a.nobody === true, own:pick(a.own, OWN_OPT.map(function(o){ return o[0]; })), code:pick(a.code, CODE_OPT.map(function(o){ return o[0]; }))}; });
+  m.split = uniqIds(toList(r.split), MEET_SPLIT);
+  MEET_ROWS.forEach(function(x){ var a = r.rows && r.rows[x.id]; if(a) m.rows[x.id] = {main:uniqIds(toList(a.main), MAIN_OPT), help:ppl(a.help), freq:uniqIds(toList(a.freq), MEET_FREQ), memo:String(a.memo || '').slice(0,120), ans:{}}; if(a) x.qs.forEach(function(q){ if(q.id && a.ans) m.rows[x.id].ans[q.id] = uniqIds(has(toList(a.ans[q.id]), '둘 다') ? ['직접 만듦','받아서 올림'] : a.ans[q.id], ansOpts(q)); }); });
+  MEET_ACC.forEach(function(x){ var a = r.acc && r.acc[x.id]; if(a) m.acc[x.id] = {who:ppl(a.who), nobody:a.nobody === true, own:uniqIds(toList(a.own), OWN_OPT.map(function(o){ return o[0]; })), code:uniqIds(toList(a.code), CODE_OPT.map(function(o){ return o[0]; }))}; });
   if(Array.isArray(r.next)) for(var i = 0; i < 3; i++){ var n = r.next[i]; if(n) m.next[i] = {t:String(n.t || '').slice(0,120), who:pick(n.who, ['0','1','2','lead']), date:/^\d{4}-\d\d-\d\d$/.test(n.date) ? n.date : '', st:pick(n.st, ['doing','done','stuck'])}; }
-  MEET_ROWS.forEach(function(x){ var d = r.duty && pick(r.duty[x.id], DUTY_OPT); if(d) m.duty[x.id] = d; });
+  MEET_ROWS.forEach(function(x){ var d = uniqIds(toList(r.duty && r.duty[x.id]), DUTY_OPT); if(d.length) m.duty[x.id] = d; });
   if(Array.isArray(r.log)) m.log = r.log.slice(-60).filter(function(x){ return x && x.t; }).map(function(x){ return {t:String(x.t).slice(0,120), who:String(x.who || '').slice(0,12), end:/^\d{4}-\d\d-\d\d$/.test(x.end) ? x.end : ''}; });
   return m;
 }
-function mRow(id){ return state.meet.rows[id] || (state.meet.rows[id] = {main:'', help:[], freq:'', memo:'', ans:{}}); }
-function mAcc(id){ return state.meet.acc[id] || (state.meet.acc[id] = {who:[], nobody:false, own:'', code:''}); }
+function mRow(id){ return state.meet.rows[id] || (state.meet.rows[id] = {main:[], help:[], freq:[], memo:'', ans:{}}); }
+function mAcc(id){ return state.meet.acc[id] || (state.meet.acc[id] = {who:[], nobody:false, own:[], code:[]}); }
 function accDone(a){ return a.who.length > 0 || a.nobody; }
+function mainList(a){ return a.map(mainText).join(', '); }
 function mainText(v){ return v === '' ? '' : (v === 'ext' ? '선생님·외부' : (v === 'boss' ? '원장님' : v === 'none' ? '없음' : (v === 'unk' ? '모름' : memberLabel(+v)))); }
 function meetHas(m){
-  return !!m.split || MEET_ROWS.some(function(r){ var x = m.rows[r.id]; return x && (x.main || x.help.length || x.freq || x.memo || Object.keys(x.ans || {}).some(function(k){ return x.ans[k].length; })); }) ||
-    MEET_ACC.some(function(r){ var x = m.acc[r.id]; return x && (x.who.length || x.nobody || x.own || x.code); }) || m.next.some(function(n){ return n.t || n.who || n.date; });
+  return !!m.split.length || MEET_ROWS.some(function(r){ var x = m.rows[r.id]; return x && (x.main.length || x.help.length || x.freq.length || x.memo || Object.keys(x.ans || {}).some(function(k){ return x.ans[k].length; })); }) ||
+    MEET_ACC.some(function(r){ var x = m.acc[r.id]; return x && (x.who.length || x.nobody || x.own.length || x.code.length); }) || m.next.some(function(n){ return n.t || n.who || n.date; });
 }
 function meetCount(v){
   if(v === 'm:work') return MEET_ROWS.filter(function(r){ return rowAnswers(r).length; }).length + '/' + MEET_ROWS.length;
@@ -1360,24 +1372,24 @@ function ansOf(id, q){ var x = mRow(id); return x.ans[q] || (x.ans[q] = []); }
 function ansText(q, v){ return q.type === 'ppl' || v === 'unk' ? mainText(v) : v; }
 function qBtns(r, q){
   var x = mRow(r.id), id = ' data-id="' + r.id + '" data-v="';
-  if(q.type === 'main') return MAIN_OPT.map(function(v){ return mb('data-m="main"' + id + v + '"', mainText(v), x.main === v, v === 'none' || v === 'unk' ? ' mt-b--q' : ''); }).join('');
-  if(q.type === 'help') return [0,1,2].map(function(i){ return mb('data-m="help"' + id + i + '"', memberLabel(i), x.help.indexOf(String(i)) >= 0, '', x.main === String(i)); }).join('');
-  if(q.type === 'freq') return MEET_FREQ.map(function(f){ return mb('data-m="freq"' + id + f + '"', f, x.freq === f); }).join('');
+  if(q.type === 'main') return MAIN_OPT.map(function(v){ return mb('data-m="main"' + id + v + '"', mainText(v), has(x.main, v), v === 'none' || v === 'unk' ? ' mt-b--q' : ''); }).join('');
+  if(q.type === 'help') return [0,1,2].map(function(i){ return mb('data-m="help"' + id + i + '"', memberLabel(i), x.help.indexOf(String(i)) >= 0, '', has(x.main, String(i))); }).join('');
+  if(q.type === 'freq') return MEET_FREQ.map(function(f){ return mb('data-m="freq"' + id + f + '"', f, has(x.freq, f)); }).join('');
   var a = ansOf(r.id, q.id);
   return ansOpts(q).map(function(v){ return mb('data-m="ans" data-q="' + q.id + '"' + id + v + '"', ansText(q, v), a.indexOf(v) >= 0, v === 'none' || v === 'unk' ? ' mt-b--q' : ''); }).join('');
 }
-function qNote(q){ return q.type === 'many' || q.type === 'ppl' || q.type === 'help' ? '<small>여러 개 가능</small>' : ''; }
+function qNote(q){ return q.type !== 'one' ? '<small>여러 개 가능</small>' : ''; }
 /* 정리 화면용: 이 줄에서 들은 답 [짧은 이름, 답] */
 function rowAnswers(r){
   var x = mRow(r.id), out = [], seen = {};
   r.qs.forEach(function(q){
     seen[q.type] = 1; var t = '';
-    if(q.type === 'main') t = mainText(x.main); else if(q.type === 'help') t = whoList(x.help); else if(q.type === 'freq') t = x.freq;
+    if(q.type === 'main') t = mainList(x.main); else if(q.type === 'help') t = whoList(x.help); else if(q.type === 'freq') t = x.freq.join(', ');
     else t = ansOf(r.id, q.id).map(function(v){ return ansText(q, v); }).join(', ');
     if(t) out.push([q.k, t]);
   });
   if(!seen.help && x.help.length) out.push(['돕는 분', whoList(x.help)]);
-  if(!seen.freq && x.freq) out.push(['횟수', x.freq]);
+  if(!seen.freq && x.freq.length) out.push(['횟수', x.freq.join(', ')]);
   if(x.memo) out.push(['메모', x.memo]);
   return out;
 }
@@ -1387,10 +1399,10 @@ function workRowHTML(r){
     '<div class="mt-f">' + r.qs.map(function(q){ return '<div class="mt-qa"><div class="mt-qq">' + esc(q.q) + qNote(q) + '</div><div class="mt-o" role="group" aria-label="' + esc(q.q) + '">' + qBtns(r, q) + '</div></div>'; }).join('') +
     '<input class="mt-in mt-in--s" id="mmemo-' + r.id + '" data-mmemo="' + r.id + '" maxlength="120" autocomplete="off" aria-label="' + esc(r.t) + ' 메모" placeholder="버튼에 없는 답은 여기에" value="' + esc(x.memo) + '"></div></div>';
 }
-function splitHTML(){ return MEET_SPLIT.map(function(s){ return mb('data-m="split" data-id="split" data-v="' + s + '"', s, state.meet.split === s, s === '정해진 것 없음' ? ' mt-b--q' : ''); }).join(''); }
+function splitHTML(){ return MEET_SPLIT.map(function(s){ return mb('data-m="split" data-id="split" data-v="' + s + '"', s, has(state.meet.split, s), s === '정해진 것 없음' ? ' mt-b--q' : ''); }).join(''); }
 function workHTML(){
   var h = mHead('m:work', '지금 하는 일', '질문을 읽어 드리고, 바로 아래에서 답을 눌러요. <b>지금 실제로 하고 계신 일</b>만 여쭤봐요.');
-  h += '<div class="mt-ask"><b>먼저 하나만 여쭤볼게요.</b> 글을 나눌 때 무엇을 기준으로 나누세요?<div class="mt-o" id="mtSplit" style="margin-top:9px">' + splitHTML() + '</div></div>';
+  h += '<div class="mt-ask"><b>먼저 하나만 여쭤볼게요.</b> 글을 나눌 때 무엇을 기준으로 나누세요? <small>여러 개 가능</small><div class="mt-o" id="mtSplit" style="margin-top:9px">' + splitHTML() + '</div></div>';
   Object.keys(MEET_G).forEach(function(g){
     h += '<h2 class="mt-g">' + MEET_G[g] + '</h2><div class="bcard">' + MEET_ROWS.filter(function(r){ return r.g === g; }).map(workRowHTML).join('') + '</div>';
   });
@@ -1399,12 +1411,12 @@ function workHTML(){
 function accRowHTML(r){
   var x = mAcc(r.id);
   var who = [0,1,2].map(function(i){ return mb('data-m="who" data-id="' + r.id + '" data-v="' + i + '"', memberLabel(i), x.who.indexOf(String(i)) >= 0); }).join('') + mb('data-m="nobody" data-id="' + r.id + '" data-v="1"', '아무도 못 함', x.nobody, ' mt-b--q');
-  function set(k, opts){ return opts.map(function(o){ return mb('data-m="' + k + '" data-id="' + r.id + '" data-v="' + o[0] + '"', o[1] || memberLabel(+o[0]), x[k] === o[0], o[0] === 'unk' ? ' mt-b--q' : ''); }).join(''); }
+  function set(k, opts){ return opts.map(function(o){ return mb('data-m="' + k + '" data-id="' + r.id + '" data-v="' + o[0] + '"', o[1] || memberLabel(+o[0]), has(x[k], o[0]), o[0] === 'unk' ? ' mt-b--q' : ''); }).join(''); }
   return '<div class="mt-row' + (accDone(x) ? ' done' : '') + '" data-mrow="' + r.id + '"><div><div class="mt-t">' + esc(r.t) + '</div><div class="mt-s">' + esc(r.s) + '</div></div><div class="mt-f">' +
     mLine(r.who || '들어갈 수 있는 분', who) + mLine(r.own || '계정 주인', set('own', OWN_OPT)) + (r.code ? mLine('인증 문자 받는 폰', set('code', CODE_OPT)) : '') + '</div></div>';
 }
 function accHTML(){
-  return mHead('m:acc', '계정', '지금 바로 들어갈 수 있는 분과 계정 주인만 확인해요.') +
+  return mHead('m:acc', '계정', '지금 바로 들어갈 수 있는 분과 계정 주인만 확인해요. 모두 여러 개 고를 수 있어요.') +
     '<div class="mt-ask"><b>비밀번호는 여기에 적지 않아요.</b> 필요한 계정은 미팅 뒤에 따로 받을게요.</div><div class="bcard">' + MEET_ACC.map(accRowHTML).join('') + '</div>' + mNav('m:acc');
 }
 function painCntHTML(){ return state.members.map(function(m, i){ return '<span class="vstat"><b>' + esc(memberLabel(i)) + '</b> ' + m.pains.length + ' / 3</span>'; }).join(''); }
@@ -1423,13 +1435,13 @@ function painHTML(){
 }
 function suggestions(){
   var out = [];
-  MEET_ROWS.forEach(function(r){ var v = mRow(r.id).main; if(v === 'none' || v === 'unk') out.push('‘' + r.t + '’ 맡을 분 정하기'); });
+  MEET_ROWS.forEach(function(r){ var v = mRow(r.id).main; if(hasNo(v)) out.push('‘' + r.t + '’ 맡을 분 정하기'); });
   function noOne(id, q){ var a = ansOf(id, q); return a.indexOf('none') >= 0 || a.indexOf('unk') >= 0; }
   if(noOne('publish', 'check')) out.push('올리기 전에 한 번 더 볼 분 정하기');
   if(noOne('source', 'late')) out.push('자료가 늦을 때 챙길 분 정하기');
   if(noOne('place', 'reply')) out.push('리뷰 답글 달 분 정하기');
-  MEET_ACC.forEach(function(r){ var x = mAcc(r.id); if(x.nobody) out.push('‘' + r.t + '’ 들어갈 방법 찾기'); else if(x.own === 'unk' || x.code === 'unk') out.push('‘' + r.t + '’ 주인과 인증 폰 확인하기'); });
-  if(state.meet.split === '정해진 것 없음') out.push('글 나누는 기준 정하기');
+  MEET_ACC.forEach(function(r){ var x = mAcc(r.id); if(x.nobody) out.push('‘' + r.t + '’ 들어갈 방법 찾기'); else if(has(x.own, 'unk') || has(x.code, 'unk')) out.push('‘' + r.t + '’ 주인과 인증 폰 확인하기'); });
+  if(has(state.meet.split, '정해진 것 없음')) out.push('글 나누는 기준 정하기');
   out = out.concat(['1월에 올릴 글 순서표 만들기', '선생님께 자료 받는 날과 방법 정하기', '시험 분석 글 제목 형식 하나로 맞추기']);
   var used = state.meet.next.map(function(n){ return n.t; });
   return out.filter(function(t){ return used.indexOf(t) < 0; }).slice(0, 6);
@@ -1448,11 +1460,11 @@ function nextHTML(){
 }
 function dateText(s){ if(!s) return ''; var p = s.split('-'); var d = new Date(+p[0], +p[1] - 1, +p[2]); return (d.getMonth() + 1) + '월 ' + d.getDate() + '일(' + '일월화수목금토'[d.getDay()] + ')'; }
 function whoList(a){ return a.map(function(i){ return memberLabel(+i); }).join(', '); }
-function optText(list, v){ var o = list.filter(function(x){ return x[0] === v; })[0]; return o ? (o[1] || memberLabel(+o[0])) : ''; }
+function optText(list, a){ return list.filter(function(o){ return has(a, o[0]); }).map(function(o){ return o[1] || memberLabel(+o[0]); }).join(', '); }
 function openItems(){
   var o = [];
-  MEET_ROWS.forEach(function(r){ var v = mRow(r.id).main; if(!rowAnswers(r).length) o.push(r.t + ': 아직 못 물어봄'); else if(!v) o.push(r.t + ': ' + r.qs.filter(function(q){ return q.type === 'main'; })[0].k + ' 못 물어봄'); else if(v === 'none' || v === 'unk') o.push(r.t + ': ' + r.qs.filter(function(q){ return q.type === 'main'; })[0].k + ' ' + mainText(v)); r.qs.forEach(function(q){ if(!q.id) return; var a = ansOf(r.id, q.id); if(a.indexOf('unk') >= 0 || a.indexOf('none') >= 0) o.push(r.t + ': ' + q.k + ' ' + ansText(q, a.indexOf('unk') >= 0 ? 'unk' : 'none')); }); });
-  MEET_ACC.forEach(function(r){ var x = mAcc(r.id); if(!accDone(x)) o.push(r.t + ': 아직 못 물어봄'); else if(x.nobody) o.push(r.t + ': 들어갈 수 있는 분 없음'); else if(x.own === 'unk' || x.code === 'unk') o.push(r.t + ': ' + [x.own === 'unk' ? (r.own || '계정 주인') : '', x.code === 'unk' ? '인증 폰' : ''].filter(Boolean).join('·') + ' 모름'); });
+  MEET_ROWS.forEach(function(r){ var v = mRow(r.id).main; if(!rowAnswers(r).length) o.push(r.t + ': 아직 못 물어봄'); else if(!v.length) o.push(r.t + ': ' + r.qs.filter(function(q){ return q.type === 'main'; })[0].k + ' 못 물어봄'); else if(hasNo(v)) o.push(r.t + ': ' + r.qs.filter(function(q){ return q.type === 'main'; })[0].k + ' ' + mainList(v)); r.qs.forEach(function(q){ if(!q.id) return; var a = ansOf(r.id, q.id); if(a.indexOf('unk') >= 0 || a.indexOf('none') >= 0) o.push(r.t + ': ' + q.k + ' ' + ansText(q, a.indexOf('unk') >= 0 ? 'unk' : 'none')); }); });
+  MEET_ACC.forEach(function(r){ var x = mAcc(r.id); if(!accDone(x)) o.push(r.t + ': 아직 못 물어봄'); else if(x.nobody) o.push(r.t + ': 들어갈 수 있는 분 없음'); else if(has(x.own, 'unk') || has(x.code, 'unk')) o.push(r.t + ': ' + [has(x.own, 'unk') ? (r.own || '계정 주인') : '', has(x.code, 'unk') ? '인증 폰' : ''].filter(Boolean).join('·') + ' 모름'); });
   return o;
 }
 function td(l, v){ return '<td data-l="' + l + '">' + esc(v) + '</td>'; }
@@ -1463,9 +1475,9 @@ function sumHTML(){
   h += '<div class="card"><h3 class="sec-h3">2주 약속</h3>';
   var nx = state.meet.next.filter(function(n){ return n.t.trim(); });
   h += nx.length ? '<table class="mt-tb"><thead><tr><th>할 일</th><th>담당</th><th>날짜</th></tr></thead><tbody>' + nx.map(function(n){ return '<tr><td>' + esc(n.t) + '</td>' + td('담당', n.who === 'lead' ? '팀장' : (n.who ? memberLabel(+n.who) : '미정')) + td('날짜', dateText(n.date) || '미정') + '</tr>'; }).join('') + '</tbody></table>' : '<div class="ok-line ok-line--soft">아직 없어요.</div>';
-  h += '</div><div class="card"><h3 class="sec-h3">지금 하는 일</h3>' + (state.meet.split ? '<p class="sec-desc">글 나누는 기준: <b>' + esc(state.meet.split) + '</b></p>' : '') +
+  h += '</div><div class="card"><h3 class="sec-h3">지금 하는 일</h3>' + (state.meet.split.length ? '<p class="sec-desc">글 나누는 기준: <b>' + esc(state.meet.split.join(', ')) + '</b></p>' : '') +
     '<table class="mt-tb"><thead><tr><th style="width:30%">일</th><th>들은 답</th></tr></thead><tbody>' + MEET_ROWS.map(function(r){ var a = rowAnswers(r); return '<tr><td>' + esc(r.t) + '</td><td' + (a.length ? '' : ' class="mt-open"') + '>' + (a.length ? a.map(function(p){ return '<span class="mt-k2">' + esc(p[0]) + '</span> ' + esc(p[1]); }).join('<br>') : '못 물어봄') + '</td></tr>'; }).join('') + '</tbody></table></div>';
-  h += '<div class="card"><h3 class="sec-h3">계정</h3><table class="mt-tb"><thead><tr><th>계정</th><th>들어갈 수 있는 분</th><th>주인</th><th>인증 폰</th></tr></thead><tbody>' + MEET_ACC.map(function(r){ var x = mAcc(r.id); return '<tr><td>' + esc(r.t) + '</td>' + '<td data-l="' + (r.who || '들어갈 수 있는 분') + '"' + (x.who.length ? '' : ' class="mt-open"') + '>' + esc(x.nobody ? '없음' : (whoList(x.who) || '못 물어봄')) + '</td>' + (x.own ? td(r.own || '주인', optText(OWN_OPT, x.own)) : '<td></td>') + (x.code && r.code ? td('인증 폰', optText(CODE_OPT, x.code)) : '<td></td>') + '</tr>'; }).join('') + '</tbody></table></div>';
+  h += '<div class="card"><h3 class="sec-h3">계정</h3><table class="mt-tb"><thead><tr><th>계정</th><th>들어갈 수 있는 분</th><th>주인</th><th>인증 폰</th></tr></thead><tbody>' + MEET_ACC.map(function(r){ var x = mAcc(r.id); return '<tr><td>' + esc(r.t) + '</td>' + '<td data-l="' + (r.who || '들어갈 수 있는 분') + '"' + (x.who.length ? '' : ' class="mt-open"') + '>' + esc(x.nobody ? '없음' : (whoList(x.who) || '못 물어봄')) + '</td>' + (x.own.length ? td(r.own || '주인', optText(OWN_OPT, x.own)) : '<td></td>') + (x.code.length && r.code ? td('인증 폰', optText(CODE_OPT, x.code)) : '<td></td>') + '</tr>'; }).join('') + '</tbody></table></div>';
   h += '<div class="card"><h3 class="sec-h3">어려운 점</h3><table class="mt-tb"><tbody>' + state.members.map(function(m, i){ return '<tr><td>' + esc(memberLabel(i)) + '</td><td>' + (m.pains.map(function(p){ return esc(PAIN_BY_ID[p].name); }).join('<br>') || '고른 것 없음') + (m.note.trim() ? '<br><span class="mt-q">“' + esc(m.note.trim()) + '”</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
   var o = openItems();
   h += '<div class="card"><h3 class="sec-h3">미팅 뒤에 확인할 것 <span class="cnt">' + o.length + '</span></h3>' + (o.length ? '<ul class="mini-list">' + o.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' : '') + '<p class="sec-desc">함께 있을 때 못 한 이야기가 있을 수 있으니, 이번 주에 한 분씩 10분만 따로 통화해 보세요.</p></div>';
@@ -1474,10 +1486,10 @@ function sumHTML(){
 function nextText(){ var n = state.meet.next.filter(function(x){ return x.t.trim(); }); return '[2주 약속]\n' + (n.length ? n.map(function(x, i){ return (i + 1) + '. ' + x.t + ' / ' + (x.who === 'lead' ? '팀장' : (x.who ? memberLabel(+x.who) : '담당 미정')) + ' / ' + (dateText(x.date) || '날짜 미정'); }).join('\n') : '없음'); }
 function meetText(){
   var L = ['대치명인 백마 첫 미팅 정리', fmtDate(new Date()) + (state.sample ? ' (샘플)' : ''), '', nextText(), '', '[지금 하는 일]'];
-  if(state.meet.split) L.push('글 나누는 기준: ' + state.meet.split);
+  if(state.meet.split.length) L.push('글 나누는 기준: ' + state.meet.split.join(', '));
   MEET_ROWS.forEach(function(r){ var a = rowAnswers(r); L.push('- ' + r.t + ': ' + (a.map(function(p){ return p[0] + ' ' + p[1]; }).join(' / ') || '못 물어봄')); });
   L.push('', '[계정]');
-  MEET_ACC.forEach(function(r){ var x = mAcc(r.id); L.push('- ' + r.t + ': ' + (x.nobody ? '들어갈 수 있는 분 없음' : (whoList(x.who) || '못 물어봄')) + (x.own ? ', ' + (r.own || '주인') + ' ' + optText(OWN_OPT, x.own) : '') + (x.code && r.code ? ', 인증 폰 ' + optText(CODE_OPT, x.code) : '')); });
+  MEET_ACC.forEach(function(r){ var x = mAcc(r.id); L.push('- ' + r.t + ': ' + (x.nobody ? '들어갈 수 있는 분 없음' : (whoList(x.who) || '못 물어봄')) + (x.own.length ? ', ' + (r.own || '주인') + ' ' + optText(OWN_OPT, x.own) : '') + (x.code.length && r.code ? ', 인증 폰 ' + optText(CODE_OPT, x.code) : '')); });
   L.push('', '[어려운 점]');
   state.members.forEach(function(m, i){ L.push('- ' + memberLabel(i) + ': ' + (m.pains.map(function(p){ return PAIN_BY_ID[p].name; }).join(' / ') || '고른 것 없음') + (m.note.trim() ? ' / “' + m.note.trim() + '”' : '')); });
   var o = openItems(); if(o.length) L.push('', '[미팅 뒤에 확인할 것]', o.map(function(t){ return '- ' + t; }).join('\n'));
@@ -1519,7 +1531,7 @@ function meetClick(el){
   if(k === 'cloudset'){ var ck = keyFrom($('#cloudKey').value); if(!ck){ toast('전용 링크 전체를 붙여 넣어 주세요.'); return; } cloudConnect(ck); refresh(); cloudPull(); return; }
   if(k === 'demoend'){ location.reload(); return; }
   if(k === 'duty' || k === 'pst' || k === 'arch'){
-    if(k === 'duty'){ if(M.duty[id] === v) delete M.duty[id]; else M.duty[id] = v; }
+    if(k === 'duty'){ x = flip(dutyOf(id), v, [], DUTY_OPT); if(x.length) M.duty[id] = x; else if(M.duty[id]) delete M.duty[id]; }
     else if(k === 'pst') M.next[+id].st = v;
     else archiveDone();
     meetTouch();
@@ -1530,10 +1542,10 @@ function meetClick(el){
   }
   function tog(o, key){ o[key] = o[key] === v ? '' : v; }
   function togA(a){ var i = a.indexOf(v); if(i >= 0) a.splice(i, 1); else a.push(v); a.sort(); }
-  if(k === 'split') tog(M, 'split');
-  else if(k === 'main'){ x = mRow(id); tog(x, 'main'); x.help = x.help.filter(function(h){ return h !== x.main; }); }
+  if(k === 'split') M.split = flip(M.split, v, SPLIT_NONE, MEET_SPLIT);
+  else if(k === 'main'){ x = mRow(id); x.main = flip(x.main, v, NO_OPT, MAIN_OPT); x.help = x.help.filter(function(h){ return !has(x.main, h); }); }
   else if(k === 'help') togA(mRow(id).help);
-  else if(k === 'freq') tog(mRow(id), 'freq');
+  else if(k === 'freq'){ x = mRow(id); x.freq = flip(x.freq, v, [], MEET_FREQ); }
   else if(k === 'ans'){
     var qd = MEET_ROWS.filter(function(r){ return r.id === id; })[0].qs.filter(function(q){ return q.id === el.dataset.q; })[0], cur = ansOf(id, qd.id), was = cur.indexOf(v) >= 0;
     var solo = qd.type === 'one' || v === 'none' || v === 'unk';
@@ -1541,7 +1553,7 @@ function meetClick(el){
   }
   else if(k === 'who'){ x = mAcc(id); togA(x.who); x.nobody = false; }
   else if(k === 'nobody'){ x = mAcc(id); x.nobody = !x.nobody; if(x.nobody) x.who = []; }
-  else if(k === 'own' || k === 'code') tog(mAcc(id), k);
+  else if(k === 'own' || k === 'code'){ x = mAcc(id); x[k] = flip(x[k], v, NO_OPT, (k === 'own' ? OWN_OPT : CODE_OPT).map(function(o){ return o[0]; })); }
   else if(k === 'pain'){ x = state.members[+v].pains; var at = x.indexOf(id); if(at >= 0) x.splice(at, 1); else if(x.length < 3) x.push(id); state.members[+v].ts = Date.now(); }
   else if(k === 'pwho') tog(M.next[+id], 'who');
   else if(k === 'sug'){ var free = M.next.filter(function(n){ return !n.t.trim(); })[0]; if(!free){ toast('약속은 3개까지예요. 하나를 지우고 눌러 주세요.'); return; } free.t = v; }
@@ -1584,7 +1596,7 @@ const DUTY_OPT = ['0','1','2','lead'];
 const PROM_ST = [['','시작 전'],['doing','하는 중'],['done','끝남'],['stuck','막힘']];
 function whoName(v){ return v === 'lead' ? '팀장' : (v ? memberLabel(+v) : ''); }
 /* 따로 정하지 않았으면 지금 하시는 분이 그대로 맡는 것으로 본다 */
-function dutyOf(id){ var d = state.meet.duty[id]; if(d) return d; var m = mRow(id).main; return ['0','1','2'].indexOf(m) >= 0 ? m : ''; }
+function dutyOf(id){ return state.meet.duty[id] || mRow(id).main.filter(function(v){ return has(['0','1','2'], v); }); }
 function promises(){ return state.meet.next.map(function(n, i){ return {n:n, i:i}; }).filter(function(x){ return x.n.t.trim(); }); }
 function dueText(n){
   if(!n.date) return '날짜 미정';
@@ -1605,11 +1617,11 @@ function boardPromHTML(){
 function boardDutyHTML(){
   return MEET_ROWS.map(function(r){
     var now = mRow(r.id).main, d = dutyOf(r.id);
-    return '<div class="mt-row' + (d ? ' done' : '') + '"><div><div class="mt-t">' + esc(r.t) + '</div><div class="mt-s">지금: ' + esc(mainText(now) || '못 물어봄') + (d ? '' : ' · <span class="mt-open">맡을 분을 정해 주세요</span>') + '</div></div><div class="mt-o" role="group" aria-label="' + esc(r.t) + ' 앞으로 맡을 분">' +
-      DUTY_OPT.map(function(v){ return mb('data-m="duty" data-id="' + r.id + '" data-v="' + v + '"', whoName(v), d === v); }).join('') + '</div></div>';
+    return '<div class="mt-row' + (d.length ? ' done' : '') + '"><div><div class="mt-t">' + esc(r.t) + '</div><div class="mt-s">지금: ' + esc(mainList(now) || '못 물어봄') + (d.length ? '' : ' · <span class="mt-open">맡을 분을 정해 주세요</span>') + '</div></div><div class="mt-o" role="group" aria-label="' + esc(r.t) + ' 앞으로 맡을 분">' +
+      DUTY_OPT.map(function(v){ return mb('data-m="duty" data-id="' + r.id + '" data-v="' + v + '"', whoName(v), has(d, v)); }).join('') + '</div></div>';
   }).join('');
 }
-function personDuty(v){ return MEET_ROWS.filter(function(r){ return dutyOf(r.id) === v; }).map(function(r){ return r.t; }); }
+function personDuty(v){ return MEET_ROWS.filter(function(r){ return has(dutyOf(r.id), v); }).map(function(r){ return r.t; }); }
 function personProm(v){ return promises().filter(function(x){ return x.n.who === v && x.n.st !== 'done'; }).map(function(x){ return x.n.t + ' (' + (dateText(x.n.date) || '날짜 미정') + ')'; }); }
 function boardPeopleHTML(){
   function br(a, e){ return a.length ? a.map(esc).join('<br>') : e; }
@@ -1623,14 +1635,14 @@ function boardHTML(){
   return mHead('m:board', '분담표', '미팅에서 들은 답이 그대로 이어져요. <b>앞으로 맡을 분</b>을 정하고, 2주 뒤에는 약속이 끝났는지 눌러 주세요.') +
     '<div class="dash-tools"><button type="button" class="btn btn--green" data-m="copyboard" data-id="copy" data-v="1">분담표 복사</button></div>' +
     '<h2 class="mt-g">약속 확인</h2><div class="bcard" id="mtBProm">' + boardPromHTML() + '</div>' +
-    '<h2 class="mt-g">앞으로 맡을 분</h2><div class="bcard" id="mtBDuty">' + boardDutyHTML() + '</div>' +
+    '<h2 class="mt-g">앞으로 맡을 분 <small>여러 분 가능</small></h2><div class="bcard" id="mtBDuty">' + boardDutyHTML() + '</div>' +
     '<h2 class="mt-g">사람별로 보기</h2><div class="card" id="mtBPeople" style="margin-top:0">' + boardPeopleHTML() + '</div>' +
     (L.length ? '<h2 class="mt-g">끝난 약속 기록</h2><div class="card" style="margin-top:0"><table class="mt-tb"><tbody>' + L.slice().reverse().map(function(x){ return '<tr><td>' + esc(x.t) + '</td>' + td('담당', x.who || '미정') + td('끝난 날', dateText(x.end)) + '</tr>'; }).join('') + '</tbody></table></div>' : '') + mNav('m:board');
 }
 function boardText(){
   var out = ['대치명인 백마 블로그 분담표', fmtDate(new Date()) + (state.sample ? ' (샘플)' : '')];
   DUTY_OPT.forEach(function(v){ var d = personDuty(v), p = personProm(v); if(!d.length && !p.length) return; out.push('', '[' + whoName(v) + ']'); d.forEach(function(t){ out.push('- ' + t); }); p.forEach(function(t){ out.push('- 약속: ' + t); }); });
-  var none = MEET_ROWS.filter(function(r){ return !dutyOf(r.id); });
+  var none = MEET_ROWS.filter(function(r){ return !dutyOf(r.id).length; });
   if(none.length){ out.push('', '[맡을 분을 정할 일]'); none.forEach(function(r){ out.push('- ' + r.t); }); }
   return out.join('\n');
 }
@@ -1659,7 +1671,7 @@ function pruneDoc(v){
   }
   return v;
 }
-function docOf(st){ return JSON.parse(JSON.stringify(pruneDoc({members:st.members, plan:st.plan, meet:st.meet}) || {})); }
+function docOf(st){ return JSON.parse(JSON.stringify(pruneDoc({v:2, members:st.members, plan:st.plan, meet:st.meet}) || {})); }
 function same(a, b){ return JSON.stringify(a) === JSON.stringify(b); }
 function mergeDoc(base, mine, theirs){
   if(same(mine, theirs) || same(theirs, base)) return mine;
@@ -1685,9 +1697,9 @@ function cloudShow(st){
   $$('[data-cloud]').forEach(function(e){ e.textContent = T[s]; });
   $$('[data-cloudbox]').forEach(function(e){ e.dataset.cloudbox = s; });
 }
-function cloudBase(doc, rev){ cloud.base = doc; cloud.rev = rev; try{ localStorage.setItem(BASE_AT, JSON.stringify({rev:rev, doc:doc})); }catch(e){} }
+function cloudBase(doc, rev){ cloud.base = doc; cloud.rev = rev; try{ localStorage.setItem(BASE_AT, JSON.stringify({v:2, rev:rev, doc:doc})); }catch(e){} }
 function cloudApply(doc){
-  var n = sanitizeState(Object.assign({v:3}, doc));
+  var n = sanitizeState(Object.assign({}, doc, {v:3}));
   state.members = n.members; state.plan = n.plan; state.meet = n.meet; state.sample = false;
   storeLocal();
   var a = document.activeElement, id = a && a.id, inp = a && /^(INPUT|TEXTAREA)$/.test(a.tagName), s0 = inp ? a.selectionStart : null;
@@ -1696,7 +1708,7 @@ function cloudApply(doc){
 }
 /* 서버에 있는 내용(theirs)과 이 기기의 내용을 합쳐 화면에 놓는다 */
 function cloudTake(res){
-  var theirs = docOf(sanitizeState(Object.assign({v:3}, res.data))), mine = docOf(state), m = mergeDoc(cloud.base, mine, theirs);
+  var theirs = docOf(sanitizeState(Object.assign({}, res.data, {v:3}))), mine = docOf(state), m = mergeDoc(cloud.base, mine, theirs);
   cloudBase(theirs, res.rev);
   if(!same(m, mine)) cloudApply(m);
 }
@@ -1743,7 +1755,7 @@ function cloudInit(){
   if(k && k !== old) cloudConnect(k);
   else if(old){
     cloud.key = old;
-    try{ var b = JSON.parse(localStorage.getItem(BASE_AT)); if(b && b.doc){ cloud.base = b.doc; cloud.rev = b.rev; } }catch(e){}
+    try{ var b = JSON.parse(localStorage.getItem(BASE_AT)); if(b && b.doc){ cloud.base = b.v === 2 ? b.doc : docOf(sanitizeState(Object.assign({}, b.doc, {v:3}))); cloud.rev = b.v === 2 ? b.rev : -1; } }catch(e){}
   }
   if(cloud.key) cloudPull();
   cloudShow();
